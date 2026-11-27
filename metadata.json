@@ -1,0 +1,6 @@
+{
+  "name": "ScrollLab",
+  "description": "Deficit Round-Robin deck scroller and FSRS-7 flashcard session simulator for spaced-repetition scheduling research.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
