@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FastForward, Pause, Play, RotateCcw, StepForward } from 'lucide-react';
 import { CardInspectorView } from './components/CardInspectorView';
 import { DecksPoolView } from './components/DecksPoolView';
+import { InfoHint } from './components/InfoHint';
 import { OverviewStage } from './components/OverviewStage';
 import { SessionLogView } from './components/SessionLogView';
 import { DECK_PALETTE, DECK_PRESETS } from './engine/presets';
@@ -185,6 +186,7 @@ export default function App() {
         poolSize: type === 'cards' ? 80 : 0,
         avgCardTimeSec: type === 'cards' ? 12 : 0,
         maturityProfile: 'mixed',
+        maxNewPerDay: type === 'cards' ? 15 : 0,
       };
       const nextDecks = [...decks, newDeck];
       setDecks(nextDecks);
@@ -266,7 +268,7 @@ export default function App() {
   const snapshot = useMemo(() => {
     const sched = schedulerRef.current;
     const stats = sched.getDeckStats();
-    const nextDebts = sched.computeDebts();
+    const { debts: nextDebts, fallbackUsed: nextFallbackUsed } = sched.computeDebts(false);
     const poolCardCounts: Record<string, number> = {};
     for (const c of sched.cards) {
       poolCardCounts[c.deckId] = (poolCardCounts[c.deckId] ?? 0) + 1;
@@ -276,6 +278,7 @@ export default function App() {
       cards: sched.cards,
       stats,
       nextDebts,
+      nextFallbackUsed,
       simTimeMs: sched.simTimeMs,
       dayNumber: sched.dayNumber,
       poolCardCounts,
@@ -431,7 +434,13 @@ export default function App() {
               {/* Daily Study Budget */}
               <div>
                 <div className="flex items-center justify-between text-xs mb-1">
-                  <span className="text-slate-600 font-medium">Daily Study Budget</span>
+                  <span className="text-slate-600 font-medium">
+                    Daily Study Budget
+                    <InfoHint
+                      text="Once scheduled session time for the current day reaches this cap, the simulated clock jumps to Day N+1 and each deck's daily new-card counter resets."
+                      align="left"
+                    />
+                  </span>
                   <span className="font-mono tabular-nums text-slate-900">
                     {config.dailyBudgetMin} min/d
                   </span>
@@ -445,15 +454,18 @@ export default function App() {
                   onChange={(e) => updateConfig({ dailyBudgetMin: Number(e.target.value) })}
                   className="w-full"
                 />
-                <p className="text-[11px] text-slate-500 mt-1">
-                  Advances simulated day after daily cap so FSRS-7 curves decay realistically across days.
-                </p>
               </div>
 
               {/* Desired Retention */}
               <div>
                 <div className="flex items-center justify-between text-xs mb-1">
-                  <span className="text-slate-600 font-medium">FSRS-7 Desired Retention</span>
+                  <span className="text-slate-600 font-medium">
+                    FSRS-7 Desired Retention
+                    <InfoHint
+                      text="Target recall probability R* used by FSRS7Algorithm.next_interval() to schedule each card's next due date."
+                      align="left"
+                    />
+                  </span>
                   <span className="font-mono tabular-nums text-slate-900">
                     {(config.desiredRetention * 100).toFixed(0)}%
                   </span>
@@ -469,15 +481,19 @@ export default function App() {
                 />
               </div>
 
-              {/* Optional FSRS-7 Eligibility Gate */}
+              {/* FSRS-7 Urgency Eligibility Gate */}
               <div className="pt-3 border-t border-slate-100 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-medium text-slate-800">
                       FSRS-7 Eligibility Gate
+                      <InfoHint
+                        text="Enables getEligibleDecks(): sums urgencyCoeff(R) × estimatedTime across reviewed cards plus 2× estimatedTime for new cards within maxNewPerDay. Deck qualifies if sum ≥ 50% of sessionTime."
+                        align="left"
+                      />
                     </div>
                     <div className="text-[11px] text-slate-500">
-                      Prototype getEligibleDecks() filter
+                      Urgency time ≥ 50% sessionTime
                     </div>
                   </div>
                   <button
@@ -500,36 +516,39 @@ export default function App() {
                 </div>
 
                 {config.enableFsrsEligibility && (
-                  <div>
-                    <div className="flex items-center justify-between text-xs mb-1">
-                      <span className="text-slate-600">Eligible if due, new, or R ≤</span>
-                      <span className="font-mono tabular-nums text-slate-900">
-                        {(config.eligibilityRetrievabilityThreshold * 100).toFixed(0)}%
-                      </span>
+                  <div className="text-[11px] font-mono tabular-nums text-slate-600 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-2 space-y-0.5">
+                    <div className="flex justify-between">
+                      <span className="text-rose-700">R ≤ 85%</span>
+                      <span>×1.5 est. time</span>
                     </div>
-                    <input
-                      type="range"
-                      min={0.7}
-                      max={0.99}
-                      step={0.01}
-                      value={config.eligibilityRetrievabilityThreshold}
-                      onChange={(e) =>
-                        updateConfig({
-                          eligibilityRetrievabilityThreshold: Number(e.target.value),
-                        })
-                      }
-                      className="w-full"
-                    />
+                    <div className="flex justify-between">
+                      <span className="text-amber-700">85% &lt; R ≤ 90%</span>
+                      <span>×1.0 est. time</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[#2563EB]">New (≤ daily cap)</span>
+                      <span>×2.0 est. time</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">R &gt; 90% / capped</span>
+                      <span>×0.0</span>
+                    </div>
                   </div>
                 )}
               </div>
             </div>
           </section>
 
-          {/* Live Next-Pick DRR Debt Queue */}
+          {/* Live Next-Pick DRR Debt & Pre-Selection Pool Queue */}
           <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-900">Next-Step DRR Debts</h2>
+              <h2 className="text-sm font-semibold text-slate-900">
+                Pre-Selection State
+                <InfoHint
+                  text="Live DRR debt and card pool composition right before the next session is picked. Click Step +1 to observe how the winning deck shifts."
+                  align="left"
+                />
+              </h2>
               <button
                 type="button"
                 onClick={() => setActiveView('decks')}
@@ -539,6 +558,12 @@ export default function App() {
               </button>
             </div>
 
+            {snapshot.nextFallbackUsed && config.enableFsrsEligibility && (
+              <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
+                All card decks below urgency threshold — fallback active.
+              </div>
+            )}
+
             <div className="divide-y divide-slate-100">
               {(() => {
                 const eligible = snapshot.nextDebts.filter((d) => d.eligible);
@@ -546,9 +571,11 @@ export default function App() {
                   eligible.length > 0 ? Math.max(...eligible.map((d) => d.debt)) : -Infinity;
                 return decks.map((deck) => {
                   const snap = snapshot.nextDebts.find((d) => d.deckId === deck.id);
+                  const pool = snap?.poolSnapshot;
                   const isNext = snap && snap.eligible && snap.debt === maxDebt;
+                  const total = Math.max(1, pool?.totalCards ?? 1);
                   return (
-                    <div key={deck.id} className="py-2.5 first:pt-0 last:pb-0">
+                    <div key={deck.id} className="py-2.5 first:pt-0 last:pb-0 space-y-1.5">
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <div className="flex items-center gap-2 min-w-0">
                           <span
@@ -565,14 +592,95 @@ export default function App() {
                           {snap ? `${snap.debt >= 0 ? '+' : ''}${snap.debt.toFixed(3)}` : '0.000'}
                         </span>
                       </div>
-                      <div className="mt-0.5 flex items-center justify-between text-[11px] text-slate-500">
+
+                      <div className="flex items-center justify-between text-[11px] text-slate-500">
                         <span>
                           {deck.type === 'cards' ? 'Cards' : 'Drill'} · {(deck.sessionTime / 60_000).toFixed(1)}m · λ={deck.lambda.toFixed(2)}
                         </span>
-                        <span className="font-mono">
-                          {!snap?.eligible ? 'ineligible' : isNext ? 'next pick' : ''}
+                        <span
+                          className={`font-mono ${
+                            !snap?.eligible
+                              ? 'text-slate-400'
+                              : isNext
+                                ? 'text-[#2563EB] font-medium'
+                                : 'text-slate-500'
+                          }`}
+                        >
+                          {!snap?.eligible ? 'filtered out' : isNext ? 'next pick' : ''}
                         </span>
                       </div>
+
+                      {pool && (
+                        <div className="space-y-1 pt-0.5">
+                          <div className="w-full h-1.5 rounded-xs overflow-hidden flex bg-slate-100">
+                            {pool.urgentCount > 0 && (
+                              <div
+                                style={{
+                                  width: `${(pool.urgentCount / total) * 100}%`,
+                                  backgroundColor: '#E11D48',
+                                }}
+                                title={`R ≤ 85%: ${pool.urgentCount}`}
+                              />
+                            )}
+                            {pool.moderateCount > 0 && (
+                              <div
+                                style={{
+                                  width: `${(pool.moderateCount / total) * 100}%`,
+                                  backgroundColor: '#D97706',
+                                }}
+                                title={`85–90%: ${pool.moderateCount}`}
+                              />
+                            )}
+                            {pool.newAvailableToday > 0 && (
+                              <div
+                                style={{
+                                  width: `${(pool.newAvailableToday / total) * 100}%`,
+                                  backgroundColor: '#2563EB',
+                                }}
+                                title={`New allowed today: ${pool.newAvailableToday}`}
+                              />
+                            )}
+                            {pool.newCappedToday > 0 && (
+                              <div
+                                style={{
+                                  width: `${(pool.newCappedToday / total) * 100}%`,
+                                  backgroundColor: '#CBD5E1',
+                                }}
+                                title={`New capped today: ${pool.newCappedToday}`}
+                              />
+                            )}
+                            {pool.freshCount > 0 && (
+                              <div
+                                style={{
+                                  width: `${(pool.freshCount / total) * 100}%`,
+                                  backgroundColor: '#E2E8F0',
+                                }}
+                                title={`R > 90%: ${pool.freshCount}`}
+                              />
+                            )}
+                          </div>
+                          <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-slate-500">
+                            <span>
+                              <span className="text-rose-700">{pool.urgentCount}≤85%</span>{' '}
+                              <span className="text-amber-700">{pool.moderateCount}m</span>{' '}
+                              <span className="text-[#2563EB]">
+                                {pool.newAvailableToday}new
+                              </span>{' '}
+                              ({pool.newUsedToday}/{pool.maxNewPerDay})
+                            </span>
+                            <span
+                              className={
+                                pool.urgencyScoreMs >= pool.eligibilityThresholdMs
+                                  ? 'text-emerald-700'
+                                  : 'text-slate-400'
+                              }
+                            >
+                              {(pool.urgencyScoreMs / 60_000).toFixed(1)}m/
+                              {(pool.eligibilityThresholdMs / 60_000).toFixed(1)}m
+                            </span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 });

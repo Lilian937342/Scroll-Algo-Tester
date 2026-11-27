@@ -36,6 +36,7 @@ export const DECK_PRESETS: DeckPreset[] = [
         poolSize: 120,
         avgCardTimeSec: 12,
         maturityProfile: 'mixed',
+        maxNewPerDay: 15,
       },
       {
         id: '2',
@@ -49,6 +50,7 @@ export const DECK_PRESETS: DeckPreset[] = [
         poolSize: 90,
         avgCardTimeSec: 15,
         maturityProfile: 'mixed',
+        maxNewPerDay: 12,
       },
       {
         id: '3',
@@ -62,6 +64,7 @@ export const DECK_PRESETS: DeckPreset[] = [
         poolSize: 80,
         avgCardTimeSec: 22,
         maturityProfile: 'mature_heavy',
+        maxNewPerDay: 8,
       },
       {
         id: '4',
@@ -75,6 +78,7 @@ export const DECK_PRESETS: DeckPreset[] = [
         poolSize: 0,
         avgCardTimeSec: 0,
         maturityProfile: 'all_new',
+        maxNewPerDay: 0,
       },
     ],
   },
@@ -95,6 +99,7 @@ export const DECK_PRESETS: DeckPreset[] = [
         poolSize: 100,
         avgCardTimeSec: 12,
         maturityProfile: 'mixed',
+        maxNewPerDay: 20,
       },
       {
         id: '2',
@@ -108,6 +113,7 @@ export const DECK_PRESETS: DeckPreset[] = [
         poolSize: 100,
         avgCardTimeSec: 10,
         maturityProfile: 'mixed',
+        maxNewPerDay: 20,
       },
       {
         id: '3',
@@ -121,6 +127,7 @@ export const DECK_PRESETS: DeckPreset[] = [
         poolSize: 100,
         avgCardTimeSec: 18,
         maturityProfile: 'mixed',
+        maxNewPerDay: 15,
       },
     ],
   },
@@ -141,6 +148,7 @@ export const DECK_PRESETS: DeckPreset[] = [
         poolSize: 160,
         avgCardTimeSec: 10,
         maturityProfile: 'mixed',
+        maxNewPerDay: 20,
       },
       {
         id: 'kanji',
@@ -154,6 +162,7 @@ export const DECK_PRESETS: DeckPreset[] = [
         poolSize: 120,
         avgCardTimeSec: 9,
         maturityProfile: 'all_new',
+        maxNewPerDay: 15,
       },
       {
         id: 'cloze',
@@ -167,6 +176,7 @@ export const DECK_PRESETS: DeckPreset[] = [
         poolSize: 0,
         avgCardTimeSec: 0,
         maturityProfile: 'all_new',
+        maxNewPerDay: 0,
       },
       {
         id: 'listening',
@@ -180,6 +190,7 @@ export const DECK_PRESETS: DeckPreset[] = [
         poolSize: 0,
         avgCardTimeSec: 0,
         maturityProfile: 'all_new',
+        maxNewPerDay: 0,
       },
     ],
   },

@@ -25,6 +25,8 @@ export interface DeckConfig {
   poolSize: number;
   avgCardTimeSec: number;
   maturityProfile: PoolMaturityProfile;
+  /** Maximum number of unseen new cards allowed to be introduced per simulated day */
+  maxNewPerDay: number;
 }
 
 export interface CardReviewEntry {
@@ -53,6 +55,51 @@ export interface CardItem {
   history: CardReviewEntry[];
 }
 
+export type CardUrgencyBucket =
+  | 'urgent'
+  | 'moderate'
+  | 'new_available'
+  | 'new_capped'
+  | 'fresh';
+
+export interface PreSelectionCardSnapshot {
+  cardId: string;
+  bucket: CardUrgencyBucket;
+  estimatedTimeMs: number;
+  retrievability: number | null;
+  stability: number | null;
+  stabilityFast: number | null;
+  difficulty: number | null;
+  dueMs: number | null;
+  urgencyCoeff: number;
+  urgencyWeightedMs: number;
+  reps: number;
+  lapses: number;
+}
+
+export interface DeckPreSelectionPool {
+  totalCards: number;
+  newTotal: number;
+  newUsedToday: number;
+  maxNewPerDay: number;
+  newAvailableToday: number;
+  newCappedToday: number;
+  /** Cards with R <= 0.85 (urgency 1.5x) */
+  urgentCount: number;
+  /** Cards with 0.85 < R <= 0.90 (urgency 1.0x) */
+  moderateCount: number;
+  /** Cards with R > 0.90 (urgency 0x) */
+  freshCount: number;
+  dueCount: number;
+  avgRetrievability: number | null;
+  /** Weighted urgency time score in ms */
+  urgencyScoreMs: number;
+  /** Required urgency threshold in ms (0.5 * sessionTime) */
+  eligibilityThresholdMs: number;
+  /** Per-card state snapshot captured immediately before selection */
+  cards: PreSelectionCardSnapshot[];
+}
+
 export interface DeckDebtSnapshot {
   deckId: string;
   eligible: boolean;
@@ -61,6 +108,7 @@ export interface DeckDebtSnapshot {
   sessionDeficit: number;
   timeDeficit: number;
   debt: number;
+  poolSnapshot?: DeckPreSelectionPool;
 }
 
 export interface SessionRecord {
@@ -78,6 +126,8 @@ export interface SessionRecord {
   dayNumber: number;
   debts: DeckDebtSnapshot[];
   selectedDebt: number;
+  /** True if FSRS-7 eligibility gate filtered out all decks and fell back to all decks */
+  fallbackUsed: boolean;
   reviews: Array<CardReviewEntry & { cardId: string; cardLabel: string }>;
   /** Snapshot of empirical proportions immediately after this session */
   postSessionProportions: Record<string, { sessionProp: number; timeProp: number }>;
@@ -92,7 +142,7 @@ export interface SimulationConfig {
   desiredRetention: number;
   /** Optional FSRS-7 eligibility gate for getEligibleDecks() */
   enableFsrsEligibility: boolean;
-  /** Retrievability threshold below which a card counts as eligible when gate is enabled */
+  /** Retrievability threshold (retained for config compatibility) */
   eligibilityRetrievabilityThreshold: number;
   /** RNG seed for reproducible pool & review simulation */
   seed: number;
@@ -110,6 +160,10 @@ export interface DeckSummaryStats {
   cardsTotal: number;
   cardsNew: number;
   cardsDue: number;
+  newUsedToday: number;
+  maxNewPerDay: number;
+  urgencyScoreMs: number;
+  eligibilityThresholdMs: number;
   totalReviews: number;
   passRate: number | null;
   avgStability: number | null;

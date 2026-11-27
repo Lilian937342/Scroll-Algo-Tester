@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ConvergenceChart, ConvergenceMode } from './ConvergenceChart';
+import { InfoHint } from './InfoHint';
 import { DeckConfig, DeckSummaryStats, SessionRecord } from '../engine/types';
 
 interface OverviewStageProps {
@@ -49,7 +50,13 @@ export const OverviewStage: React.FC<OverviewStageProps> = ({
       {/* 4-column KPI strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-lg p-4">
-          <div className="text-xs font-medium text-slate-500">Simulated Sessions</div>
+          <div className="text-xs font-medium text-slate-500">
+            Simulated Sessions
+            <InfoHint
+              text="Total deck and drill sessions picked by ScrollScheduler. Days advance once daily study budget is filled."
+              align="left"
+            />
+          </div>
           <div className="mt-1.5 flex items-baseline gap-1.5">
             <span className="text-2xl font-semibold font-mono tabular-nums text-slate-900">
               {totalSessions}
@@ -64,7 +71,10 @@ export const OverviewStage: React.FC<OverviewStageProps> = ({
         </div>
 
         <div className="bg-white border border-slate-200 rounded-lg p-4">
-          <div className="text-xs font-medium text-slate-500">Flashcard Reviews</div>
+          <div className="text-xs font-medium text-slate-500">
+            Flashcard Reviews
+            <InfoHint text="Total individual card reviews simulated with FSRS-7 across all card sessions. Drill sessions do not mutate cards." />
+          </div>
           <div className="mt-1.5 flex items-baseline gap-1.5">
             <span className="text-2xl font-semibold font-mono tabular-nums text-slate-900">
               {totalReviews.toLocaleString()}
@@ -77,7 +87,10 @@ export const OverviewStage: React.FC<OverviewStageProps> = ({
         </div>
 
         <div className="bg-white border border-slate-200 rounded-lg p-4">
-          <div className="text-xs font-medium text-slate-500">Empirical Retention</div>
+          <div className="text-xs font-medium text-slate-500">
+            Empirical Retention
+            <InfoHint text="Share of simulated reviews rated Hard, Good, or Easy (recall probability sampled from each card's live FSRS-7 retrievability R)." />
+          </div>
           <div className="mt-1.5 flex items-baseline gap-1.5">
             <span className="text-2xl font-semibold font-mono tabular-nums text-slate-900">
               {overallRetention !== null ? overallRetention.toFixed(1) : '—'}
@@ -92,7 +105,13 @@ export const OverviewStage: React.FC<OverviewStageProps> = ({
         </div>
 
         <div className="bg-white border border-slate-200 rounded-lg p-4">
-          <div className="text-xs font-medium text-slate-500">Mean Weighted Deficit</div>
+          <div className="text-xs font-medium text-slate-500">
+            Mean Weighted Deficit
+            <InfoHint
+              text="Average absolute gap between each deck's empirical share and target share weighted by λ. Approaches 0 pp as DRR converges."
+              align="right"
+            />
+          </div>
           <div className="mt-1.5 flex items-baseline gap-1.5">
             <span className="text-2xl font-semibold font-mono tabular-nums text-slate-900">
               {meanAbsError !== null ? (meanAbsError * 100).toFixed(2) : '—'}
@@ -125,8 +144,8 @@ export const OverviewStage: React.FC<OverviewStageProps> = ({
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               {sessions.length > 120
-                ? `Showing latest 120 of ${sessions.length} sessions · widths proportional to duration · hatched blocks are drills`
-                : 'Chronological deck picks · widths proportional to session duration · hatched blocks are drills · click any block to inspect'}
+                ? `Showing latest 120 of ${sessions.length} sessions · widths proportional to duration · hatched blocks are drills · click any block to inspect pre-selection pool`
+                : 'Chronological deck picks · widths proportional to session duration · hatched blocks are drills · click any block to inspect pre-selection pool'}
             </p>
           </div>
           <span className="text-xs font-mono tabular-nums text-slate-500">
@@ -173,7 +192,7 @@ export const OverviewStage: React.FC<OverviewStageProps> = ({
               Deck Deficit Ledger &amp; FSRS-7 Pool Health
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Compares DRR targets against empirical run shares alongside live flashcard memory state
+              Compares DRR targets against empirical run shares alongside urgency readiness, daily new-card caps, and FSRS-7 memory state
             </p>
           </div>
         </div>
@@ -183,19 +202,38 @@ export const OverviewStage: React.FC<OverviewStageProps> = ({
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-medium text-slate-500">
                 <th className="py-2.5 px-4">Deck</th>
-                <th className="py-2.5 px-3 text-right">λ</th>
+                <th className="py-2.5 px-3 text-right">
+                  λ
+                  <InfoHint text="0 = track timeProportion only, 1 = track sessionProportion only, 0.5 = equal blend." />
+                </th>
                 <th className="py-2.5 px-3 text-right">Sessions (Act / Tgt)</th>
                 <th className="py-2.5 px-3 text-right">Time (Act / Tgt)</th>
-                <th className="py-2.5 px-3 text-right">Next Debt</th>
-                <th className="py-2.5 px-3 text-right">Reviews / Pass</th>
-                <th className="py-2.5 px-3 text-right">Avg S / S_fast</th>
-                <th className="py-2.5 px-4 text-right">Avg D · Mean R</th>
+                <th className="py-2.5 px-3 text-right">
+                  Next Debt
+                  <InfoHint text="Current DRR debt before the next step. Highest eligible debt is picked next." />
+                </th>
+                <th className="py-2.5 px-3 text-right">
+                  Urgency · New/d
+                  <InfoHint text="Current urgency-weighted time vs 50% sessionTime eligibility threshold, plus today's introduced new cards vs maxNewPerDay." />
+                </th>
+                <th className="py-2.5 px-3 text-right">
+                  Avg S / S_fast
+                  <InfoHint text="FSRS-7 dual-trace memory: slow stability S (days to 90% recall) and intrinsic fast trace S_fast." />
+                </th>
+                <th className="py-2.5 px-4 text-right">
+                  Avg D · Mean R
+                  <InfoHint
+                    text="Mean card difficulty D (1–10) and mean current retrievability R(t) across reviewed cards."
+                    align="right"
+                  />
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {decks.map((deck) => {
                 const st = deckStats.find((x) => x.deckId === deck.id);
                 if (!st) return null;
+                const meetsUrgency = st.urgencyScoreMs >= st.eligibilityThresholdMs;
                 return (
                   <tr key={deck.id} className="hover:bg-slate-50/60">
                     <td className="py-3 px-4">
@@ -272,12 +310,19 @@ export const OverviewStage: React.FC<OverviewStageProps> = ({
 
                     <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700">
                       {deck.type === 'drill' ? (
-                        <span className="text-slate-400">Drill (N/A)</span>
+                        <span className="text-slate-400">Drill (always)</span>
                       ) : (
                         <>
-                          <div>{st.totalReviews}</div>
+                          <div>
+                            <span className={meetsUrgency ? 'text-emerald-700 font-medium' : 'text-slate-500'}>
+                              {(st.urgencyScoreMs / 60_000).toFixed(1)}m
+                            </span>
+                            <span className="text-slate-400">
+                              /{(st.eligibilityThresholdMs / 60_000).toFixed(1)}m
+                            </span>
+                          </div>
                           <div className="text-[11px] text-slate-500">
-                            {st.passRate !== null ? `${(st.passRate * 100).toFixed(1)}% pass` : '—'}
+                            new {st.newUsedToday}/{st.maxNewPerDay} today
                           </div>
                         </>
                       )}

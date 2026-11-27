@@ -2,6 +2,7 @@ import React from 'react';
 import { Copy, Plus, RefreshCw, Scale, Trash2 } from 'lucide-react';
 import { DECK_PALETTE, DECK_PRESETS } from '../engine/presets';
 import { DeckConfig, DeckType, PoolMaturityProfile } from '../engine/types';
+import { InfoHint } from './InfoHint';
 
 interface DecksPoolViewProps {
   decks: DeckConfig[];
@@ -47,7 +48,7 @@ export const DecksPoolView: React.FC<DecksPoolViewProps> = ({
               Deck Configuration &amp; Random Card Pool
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Define card decks and drill exercises, calibrate DRR targets and λ weights, and synthesize a credible FSRS-7 card pool.
+              Define card decks and drill exercises, calibrate DRR targets, daily new-card caps, and synthesize a seeded FSRS-7 card pool.
             </p>
           </div>
 
@@ -91,7 +92,13 @@ export const DecksPoolView: React.FC<DecksPoolViewProps> = ({
           {/* Seed + Regenerate Pool */}
           <div className="flex items-center gap-2.5">
             <label className="flex items-center gap-2 text-xs text-slate-600">
-              <span>Pool Seed</span>
+              <span>
+                Pool Seed
+                <InfoHint
+                  text="Deterministic RNG seed for card pool generation and recall simulation. Use the same seed to compare parameter tweaks apples-to-apples."
+                  align="right"
+                />
+              </span>
               <input
                 type="number"
                 value={seed}
@@ -185,6 +192,7 @@ export const DecksPoolView: React.FC<DecksPoolViewProps> = ({
                           type: 'cards',
                           poolSize: deck.poolSize > 0 ? deck.poolSize : 80,
                           avgCardTimeSec: deck.avgCardTimeSec > 0 ? deck.avgCardTimeSec : 12,
+                          maxNewPerDay: deck.maxNewPerDay > 0 ? deck.maxNewPerDay : 15,
                         })
                       }
                       className={`px-3 py-1 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
@@ -235,7 +243,13 @@ export const DecksPoolView: React.FC<DecksPoolViewProps> = ({
                 {/* Session Time */}
                 <div>
                   <div className="flex items-center justify-between text-xs mb-1.5">
-                    <span className="text-slate-600 font-medium">Session Duration</span>
+                    <span className="text-slate-600 font-medium">
+                      Session Duration
+                      <InfoHint
+                        text="Target length of one session for this deck. Also sets the FSRS-7 eligibility threshold (50% of sessionTime)."
+                        align="left"
+                      />
+                    </span>
                     <span className="font-mono tabular-nums text-slate-900 font-medium">
                       {durationMin} min
                     </span>
@@ -258,7 +272,10 @@ export const DecksPoolView: React.FC<DecksPoolViewProps> = ({
                 {/* Session Proportion */}
                 <div>
                   <div className="flex items-center justify-between text-xs mb-1.5">
-                    <span className="text-slate-600 font-medium">sessionProportion</span>
+                    <span className="text-slate-600 font-medium">
+                      sessionProportion
+                      <InfoHint text="Desired share of total session count (0–100%). Weighted by λ in the DRR debt calculation." />
+                    </span>
                     <span className="font-mono tabular-nums text-slate-900 font-medium">
                       {(deck.sessionProportion * 100).toFixed(0)}%
                     </span>
@@ -279,7 +296,10 @@ export const DecksPoolView: React.FC<DecksPoolViewProps> = ({
                 {/* Time Proportion */}
                 <div>
                   <div className="flex items-center justify-between text-xs mb-1.5">
-                    <span className="text-slate-600 font-medium">timeProportion</span>
+                    <span className="text-slate-600 font-medium">
+                      timeProportion
+                      <InfoHint text="Desired share of total scheduled study time (0–100%). Weighted by (1 − λ) in the DRR debt calculation." />
+                    </span>
                     <span className="font-mono tabular-nums text-slate-900 font-medium">
                       {(deck.timeProportion * 100).toFixed(0)}%
                     </span>
@@ -302,6 +322,10 @@ export const DecksPoolView: React.FC<DecksPoolViewProps> = ({
                   <div className="flex items-center justify-between text-xs mb-1.5">
                     <span className="text-slate-600 font-medium">
                       λ (Time ↔ Session)
+                      <InfoHint
+                        text="Balances time deficit (λ = 0) vs session count deficit (λ = 1): debt = λ·sessionDeficit + (1−λ)·timeDeficit."
+                        align="right"
+                      />
                     </span>
                     <span className="font-mono tabular-nums text-slate-900 font-medium">
                       {deck.lambda.toFixed(2)}
@@ -323,7 +347,7 @@ export const DecksPoolView: React.FC<DecksPoolViewProps> = ({
 
               {/* Card Pool Settings (only for cards type) */}
               {isCards ? (
-                <div className="pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-5">
+                <div className="pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
                   <div>
                     <div className="flex items-center justify-between text-xs mb-1.5">
                       <span className="text-slate-600">Random Pool Size</span>
@@ -339,6 +363,39 @@ export const DecksPoolView: React.FC<DecksPoolViewProps> = ({
                       value={deck.poolSize}
                       onChange={(e) =>
                         onUpdateDeck(deck.id, { poolSize: Number(e.target.value) })
+                      }
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between text-xs mb-1.5">
+                      <span className="text-slate-600 font-medium">
+                        Max New / Day
+                        <InfoHint text="Daily cap on unseen new cards introduced for this deck. Also caps how many new cards count toward the 2× urgency score in getEligibleDecks()." />
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={200}
+                        value={deck.maxNewPerDay}
+                        onChange={(e) =>
+                          onUpdateDeck(deck.id, {
+                            maxNewPerDay: Math.max(0, Math.min(200, Number(e.target.value) || 0)),
+                          })
+                        }
+                        className="w-14 px-1.5 py-0.5 text-right text-xs font-mono tabular-nums border border-slate-300 rounded bg-white text-slate-900 focus:outline-none focus:border-[#2563EB]"
+                        aria-label={`Max new cards per day for ${deck.name}`}
+                      />
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={60}
+                      step={1}
+                      value={Math.min(60, deck.maxNewPerDay)}
+                      onChange={(e) =>
+                        onUpdateDeck(deck.id, { maxNewPerDay: Number(e.target.value) })
                       }
                       className="w-full"
                     />
@@ -367,6 +424,10 @@ export const DecksPoolView: React.FC<DecksPoolViewProps> = ({
                   <div>
                     <label className="block text-xs text-slate-600 mb-1.5">
                       Initial FSRS-7 Maturity
+                      <InfoHint
+                        text="Controls how many cards start unseen vs pre-aged through synthetic FSRS-7 histories at Day 1."
+                        align="right"
+                      />
                     </label>
                     <select
                       value={deck.maturityProfile}
@@ -385,7 +446,7 @@ export const DecksPoolView: React.FC<DecksPoolViewProps> = ({
                 </div>
               ) : (
                 <div className="pt-2 text-xs text-slate-500">
-                  Drill exercise — scheduled by DRR deficit math using{' '}
+                  Drill exercise — always eligible and scheduled by DRR deficit math using{' '}
                   <span className="font-mono tabular-nums">{durationMin} min</span> sessionTime; no flashcards are generated or mutated during simulation.
                 </div>
               )}

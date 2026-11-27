@@ -7,10 +7,13 @@ import {
 import {
     CardItem,
     CardReviewEntry,
+    CardUrgencyBucket,
     DeckConfig,
     DeckDebtSnapshot,
+    DeckPreSelectionPool,
     DeckSummaryStats,
     FSRS7CardState,
+    PreSelectionCardSnapshot,
     SessionRecord,
     SimulationConfig,
 } from './types';
@@ -204,6 +207,8 @@ export class ScrollScheduler {
     simTimeMs: number = 0;
     dayNumber: number = 1;
     dayStudyMs: number = 0;
+    /** Number of unseen new cards introduced per deck on the current simulated day */
+    newIntroducedToday: Record<string, number> = {};
     private rng: () => number;
 
     constructor(decks: DeckConfig[], cards: CardItem[], config: SimulationConfig) {
@@ -219,58 +224,196 @@ export class ScrollScheduler {
         this.rng = createRng((config.seed ^ 0x9e3779b9) >>> 0);
     }
 
-
     getUrgencyCoeff(r: number) {
         if (r > 0.9) {
-            return 0
+            return 0;
         } else if (r > 0.85) {
-            return 1
+            return 1;
         } else {
-            return 1.5
+            return 1.5;
         }
     }
 
     /**
-     * Matches ScrollScheduler.getEligibleDecks():
-     * Drills are always eligible. Card decks are always eligible by default (matching current code),
-     * or filtered by FSRS-7 due/retrievability/new criteria when enableFsrsEligibility is toggled on.
+     * Evaluate a card deck's exact pre-selection pool state & urgency-weighted time score
+     * at the current simulated clock, respecting the deck's maxNewPerDay cap.
      */
-    getEligibleDecks(): DeckConfig[] {
+    evaluateDeckPoolSnapshot(deck: DeckConfig, includeCards: boolean): DeckPreSelectionPool {
+        const deckCards = this.cards.filter((c) => c.deckId === deck.id);
+        const newUsedToday = this.newIntroducedToday[deck.id] ?? 0;
+        const maxNewPerDay = Math.max(0, Math.round(deck.maxNewPerDay ?? 20));
+        let remainingNewQuota = Math.max(0, maxNewPerDay - newUsedToday);
+
+        let newTotal = 0;
+        let newAvailableToday = 0;
+        let newCappedToday = 0;
+        let urgentCount = 0;
+        let moderateCount = 0;
+        let freshCount = 0;
+        let dueCount = 0;
+        let rSum = 0;
+        let rCount = 0;
+        let urgencyScoreMs = 0;
+
+        const cardSnapshots: PreSelectionCardSnapshot[] = [];
+
+        for (const c of deckCards) {
+            if (c.fsrsState) {
+                const elapsedDays = Math.max(0, (this.simTimeMs - (c.lastReviewMs ?? 0)) / DAY_MS);
+                const r = fsrs7.curve(elapsedDays, c.fsrsState).retrievability;
+                const coeff = this.getUrgencyCoeff(r);
+                const weightedMs = coeff * c.estimatedTime;
+                urgencyScoreMs += weightedMs;
+
+                rSum += r;
+                rCount += 1;
+                if (c.dueMs !== null && c.dueMs <= this.simTimeMs) dueCount += 1;
+
+                let bucket: CardUrgencyBucket;
+                if (r > 0.9) {
+                    freshCount += 1;
+                    bucket = 'fresh';
+                } else if (r > 0.85) {
+                    moderateCount += 1;
+                    bucket = 'moderate';
+                } else {
+                    urgentCount += 1;
+                    bucket = 'urgent';
+                }
+
+                if (includeCards) {
+                    cardSnapshots.push({
+                        cardId: c.id,
+                        bucket,
+                        estimatedTimeMs: c.estimatedTime,
+                        retrievability: r,
+                        stability: c.fsrsState.stability,
+                        stabilityFast: c.fsrsState.stabilityFast,
+                        difficulty: c.fsrsState.difficulty,
+                        dueMs: c.dueMs,
+                        urgencyCoeff: coeff,
+                        urgencyWeightedMs: weightedMs,
+                        reps: c.reps,
+                        lapses: c.lapses,
+                    });
+                }
+            } else {
+                newTotal += 1;
+                let coeff = 0;
+                let bucket: CardUrgencyBucket = 'new_capped';
+                if (remainingNewQuota > 0) {
+                    remainingNewQuota -= 1;
+                    newAvailableToday += 1;
+                    coeff = 2;
+                    bucket = 'new_available';
+                } else {
+                    newCappedToday += 1;
+                }
+                const weightedMs = coeff * c.estimatedTime;
+                urgencyScoreMs += weightedMs;
+
+                if (includeCards) {
+                    cardSnapshots.push({
+                        cardId: c.id,
+                        bucket,
+                        estimatedTimeMs: c.estimatedTime,
+                        retrievability: null,
+                        stability: null,
+                        stabilityFast: null,
+                        difficulty: null,
+                        dueMs: null,
+                        urgencyCoeff: coeff,
+                        urgencyWeightedMs: weightedMs,
+                        reps: c.reps,
+                        lapses: c.lapses,
+                    });
+                }
+            }
+        }
+
+        if (includeCards) {
+            // Sort most urgent cards first, then by lowest retrievability
+            cardSnapshots.sort((a, b) => {
+                if (b.urgencyWeightedMs !== a.urgencyWeightedMs) {
+                    return b.urgencyWeightedMs - a.urgencyWeightedMs;
+                }
+                const ra = a.retrievability ?? 2;
+                const rb = b.retrievability ?? 2;
+                return ra - rb;
+            });
+        }
+
+        return {
+            totalCards: deckCards.length,
+            newTotal,
+            newUsedToday,
+            maxNewPerDay,
+            newAvailableToday,
+            newCappedToday,
+            urgentCount,
+            moderateCount,
+            freshCount,
+            dueCount,
+            avgRetrievability: rCount > 0 ? rSum / rCount : null,
+            urgencyScoreMs,
+            eligibilityThresholdMs: deck.sessionTime * 0.5,
+            cards: cardSnapshots,
+        };
+    }
+
+    /**
+     * Matches ScrollScheduler.getEligibleDecks():
+     * Drills are always eligible. When FSRS-7 eligibility is enabled, card decks require
+     * their urgency-weighted pool time (respecting maxNewPerDay) to reach >= 0.5 * sessionTime.
+     */
+    getEligibleDecks(
+        poolSnapshots?: Map<string, DeckPreSelectionPool>,
+    ): { decks: DeckConfig[]; fallbackUsed: boolean } {
         if (!this.config.enableFsrsEligibility) {
-            return this.decks;
+            return {decks: this.decks, fallbackUsed: false};
         }
 
         const drills = this.decks.filter((d) => d.type === 'drill');
         const cardDecks = this.decks.filter((d) => d.type === 'cards');
         const eligibleCards: DeckConfig[] = [];
-        const algo = new FSRS7Algorithm(FSRS7_DEFAULT_WEIGHTS, FSRS7_MODEL_BOUNDS)
-        for (const deck of cardDecks) {
-            const deckCards = this.cards.filter((c) => c.deckId === deck.id);
-            const coeff = deckCards.reduce((acc, c) => {
-                if (c.fsrsState) {
-                    const state = algo.curve(Math.max(0, (this.simTimeMs - (c.lastReviewMs ?? 0)) / DAY_MS), c.fsrsState!);
-                    return this.getUrgencyCoeff(state.retrievability) * c.estimatedTime + acc
-                }
-                return acc + 2 * c.estimatedTime // New cards
-            }, 0)
 
-            if(coeff >= deck.sessionTime *0.5) {
-                eligibleCards.push(deck)
+        for (const deck of cardDecks) {
+            const snap =
+                poolSnapshots?.get(deck.id) ?? this.evaluateDeckPoolSnapshot(deck, false);
+            if (snap.urgencyScoreMs >= snap.eligibilityThresholdMs) {
+                eligibleCards.push(deck);
             }
         }
 
         const combined = [...eligibleCards, ...drills];
-        // Safety fallback: if nothing is eligible at current clock, advance to next day or return all
-        return combined.length > 0 ? combined : this.decks;
+        if (combined.length > 0) {
+            return {decks: combined, fallbackUsed: false};
+        }
+        // Safety fallback: if nothing meets urgency threshold, fall back to all decks
+        return {decks: this.decks, fallbackUsed: true};
     }
 
-    /** Compute DRR debts for all decks using the exact formula from ScrollScheduler */
-    computeDebts(): DeckDebtSnapshot[] {
-        const eligibleSet = new Set(this.getEligibleDecks().map((d) => d.id));
+    /** Compute DRR debts and pre-selection pool snapshots for all decks */
+    computeDebts(includeCardSnapshots = false): {
+        debts: DeckDebtSnapshot[];
+        fallbackUsed: boolean;
+    } {
+        const poolSnapshots = new Map<string, DeckPreSelectionPool>();
+        for (const deck of this.decks) {
+            if (deck.type === 'cards') {
+                poolSnapshots.set(
+                    deck.id,
+                    this.evaluateDeckPoolSnapshot(deck, includeCardSnapshots),
+                );
+            }
+        }
+
+        const {decks: eligibleDecks, fallbackUsed} = this.getEligibleDecks(poolSnapshots);
+        const eligibleSet = new Set(eligibleDecks.map((d) => d.id));
         const totalSessions = this.sessions.length;
         const totalAllTime = this.sessions.reduce((acc, s) => acc + s.scheduledTimeMs, 0);
 
-        return this.decks.map((deck) => {
+        const debts: DeckDebtSnapshot[] = this.decks.map((deck) => {
             const deckSessions = this.sessions.filter((s) => s.deckId === deck.id);
             const deckTime = deckSessions.reduce((acc, s) => acc + s.scheduledTimeMs, 0);
 
@@ -289,8 +432,11 @@ export class ScrollScheduler {
                 sessionDeficit,
                 timeDeficit,
                 debt,
+                poolSnapshot: poolSnapshots.get(deck.id),
             };
         });
+
+        return {debts, fallbackUsed};
     }
 
     /**
@@ -325,11 +471,16 @@ export class ScrollScheduler {
                 candidates = deckCards;
             }
 
-            // Partition into due cards, new cards, and future cards
+            // Partition into due cards, allowed new cards (respecting maxNewPerDay), and reviewed future cards
             const dueCards = candidates.filter(
                 (c) => c.fsrsState !== undefined && c.dueMs !== null && c.dueMs <= nowMs,
             );
-            const newCards = candidates.filter((c) => c.fsrsState === undefined);
+            const newUsedToday = this.newIntroducedToday[deck.id] ?? 0;
+            const maxNewPerDay = Math.max(0, Math.round(deck.maxNewPerDay ?? 20));
+            const newAllowedNow = Math.max(0, maxNewPerDay - newUsedToday);
+            const newCards =
+                newAllowedNow > 0 ? candidates.filter((c) => c.fsrsState === undefined) : [];
+            const reviewedCandidates = candidates.filter((c) => c.fsrsState !== undefined);
 
             let chosen: CardItem | undefined;
 
@@ -344,18 +495,21 @@ export class ScrollScheduler {
                     this.rng,
                 );
             } else if (newCards.length > 0) {
-                // Introduce a new card
+                // Introduce a new card (within maxNewPerDay limit)
                 chosen = newCards[Math.floor(this.rng() * newCards.length)];
-            } else {
-                // Ahead-of-schedule review: pick weighted by lowest retrievability
+            } else if (reviewedCandidates.length > 0) {
+                // Ahead-of-schedule review of already-introduced cards weighted by lowest retrievability
                 chosen = randomWeightedItem(
-                    candidates,
+                    reviewedCandidates,
                     (c) => {
                         const R = getCardRetrievability(c, nowMs) ?? 0.5;
                         return Math.max(0.02, Math.pow(1.02 - R, 2));
                     },
                     this.rng,
                 );
+            } else {
+                // Pool contains only capped new cards and zero reviewed cards — stop session cleanly
+                break;
             }
 
             if (!chosen) break;
@@ -435,7 +589,9 @@ export class ScrollScheduler {
             chosen.lastReviewMs = nowMs;
             chosen.dueMs = Math.round(nowMs + nextIntervalDays * DAY_MS);
             chosen.reps += 1;
-            if (rating === 1 && stateBefore !== null) {
+            if (stateBefore === null) {
+                this.newIntroducedToday[deck.id] = (this.newIntroducedToday[deck.id] ?? 0) + 1;
+            } else if (rating === 1) {
                 chosen.lapses += 1;
             }
             chosen.history.push(entry);
@@ -461,7 +617,8 @@ export class ScrollScheduler {
     selectSession(): SessionRecord | null {
         if (this.decks.length === 0) return null;
 
-        const debts = this.computeDebts();
+        // Capture full pre-selection pool snapshots (deck buckets + per-card states) right BEFORE selection
+        const {debts, fallbackUsed} = this.computeDebts(true);
         const eligibleDebts = debts.filter((d) => d.eligible);
         if (eligibleDebts.length === 0) return null;
 
@@ -494,6 +651,7 @@ export class ScrollScheduler {
             this.dayNumber += 1;
             this.simTimeMs = (this.dayNumber - 1) * DAY_MS;
             this.dayStudyMs = 0;
+            this.newIntroducedToday = {};
         }
 
         // Create record and compute post-session empirical proportions
@@ -509,11 +667,23 @@ export class ScrollScheduler {
             dayNumber: currentDay,
             debts,
             selectedDebt: winnerSnap.debt,
+            fallbackUsed,
             reviews,
             postSessionProportions: {},
         };
 
         this.sessions.push(record);
+
+        // Keep memory bounded on very long runs (>250 sessions) by trimming only per-card arrays on oldest sessions
+        // while keeping all deck-level pre-selection pool aggregates intact
+        if (this.sessions.length > 250) {
+            const stale = this.sessions[this.sessions.length - 251];
+            for (const d of stale.debts) {
+                if (d.poolSnapshot && d.poolSnapshot.cards.length > 0) {
+                    d.poolSnapshot.cards = [];
+                }
+            }
+        }
 
         const totalSessions = this.sessions.length;
         const totalTime = this.sessions.reduce((acc, s) => acc + s.scheduledTimeMs, 0);
@@ -544,8 +714,8 @@ export class ScrollScheduler {
     getDeckStats(): DeckSummaryStats[] {
         const totalSessions = this.sessions.length;
         const totalTime = this.sessions.reduce((acc, s) => acc + s.scheduledTimeMs, 0);
-        const currentDebts = this.computeDebts();
-        const debtMap = new Map(currentDebts.map((d) => [d.deckId, d.debt]));
+        const {debts: currentDebts} = this.computeDebts(false);
+        const debtMap = new Map(currentDebts.map((d) => [d.deckId, d]));
 
         return this.decks.map((deck) => {
             const deckSessions = this.sessions.filter((s) => s.deckId === deck.id);
@@ -581,6 +751,9 @@ export class ScrollScheduler {
                     rValues.length > 0 ? rValues.reduce((a, b) => a + b, 0) / rValues.length : null;
             }
 
+            const snap = debtMap.get(deck.id);
+            const poolSnap = snap?.poolSnapshot;
+
             return {
                 deckId: deck.id,
                 sessionCount: deckSessions.length,
@@ -589,10 +762,14 @@ export class ScrollScheduler {
                 actualTimeProp,
                 sessionError: actualSessionProp - deck.sessionProportion,
                 timeError: actualTimeProp - deck.timeProportion,
-                currentDebt: debtMap.get(deck.id) ?? 0,
+                currentDebt: snap?.debt ?? 0,
                 cardsTotal: deckCards.length,
                 cardsNew: deckCards.length - reviewedCards.length,
                 cardsDue: dueCards.length,
+                newUsedToday: this.newIntroducedToday[deck.id] ?? 0,
+                maxNewPerDay: deck.maxNewPerDay ?? 0,
+                urgencyScoreMs: poolSnap?.urgencyScoreMs ?? 0,
+                eligibilityThresholdMs: poolSnap?.eligibilityThresholdMs ?? deck.sessionTime * 0.5,
                 totalReviews: allReviews.length,
                 passRate: allReviews.length > 0 ? passedReviews / allReviews.length : null,
                 avgStability,
