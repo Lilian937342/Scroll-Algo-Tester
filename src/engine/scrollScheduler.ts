@@ -1,18 +1,18 @@
-import { Rating } from 'ts-fsrs';
+import {Rating} from 'ts-fsrs';
 import {
-  FSRS7Algorithm,
-  FSRS7_DEFAULT_WEIGHTS,
-  FSRS7_MODEL_BOUNDS,
+    FSRS7Algorithm,
+    FSRS7_DEFAULT_WEIGHTS,
+    FSRS7_MODEL_BOUNDS,
 } from 'ts-fsrs/models/fsrs-7';
 import {
-  CardItem,
-  CardReviewEntry,
-  DeckConfig,
-  DeckDebtSnapshot,
-  DeckSummaryStats,
-  FSRS7CardState,
-  SessionRecord,
-  SimulationConfig,
+    CardItem,
+    CardReviewEntry,
+    DeckConfig,
+    DeckDebtSnapshot,
+    DeckSummaryStats,
+    FSRS7CardState,
+    SessionRecord,
+    SimulationConfig,
 } from './types';
 
 export const DAY_MS = 86_400_000;
@@ -21,13 +21,13 @@ export const fsrs7 = new FSRS7Algorithm(FSRS7_DEFAULT_WEIGHTS, FSRS7_MODEL_BOUND
 
 /** Deterministic PRNG (Mulberry32) so pool generation & simulations are reproducible */
 export function createRng(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+    let state = seed >>> 0;
+    return () => {
+        state = (state + 0x6d2b79f5) >>> 0;
+        let t = Math.imul(state ^ (state >>> 15), 1 | state);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
 }
 
 /**
@@ -35,57 +35,57 @@ export function createRng(seed: number): () => number {
  * accepting an optional rng so simulations can be seeded.
  */
 export function randomWeightedItem<T>(
-  items: readonly T[],
-  getWeight: (item: T) => number,
-  rng: () => number = Math.random,
+    items: readonly T[],
+    getWeight: (item: T) => number,
+    rng: () => number = Math.random,
 ): T | undefined {
-  const weights = items.map(getWeight);
-  let totalWeight = 0;
+    const weights = items.map(getWeight);
+    let totalWeight = 0;
 
-  for (const weight of weights) {
-    if (!Number.isFinite(weight) || weight < 0) {
-      throw new RangeError('Weights must be finite, non-negative numbers');
+    for (const weight of weights) {
+        if (!Number.isFinite(weight) || weight < 0) {
+            throw new RangeError('Weights must be finite, non-negative numbers');
+        }
+
+        totalWeight += weight;
+        if (!Number.isFinite(totalWeight)) {
+            throw new RangeError('Total weight must be finite');
+        }
     }
 
-    totalWeight += weight;
-    if (!Number.isFinite(totalWeight)) {
-      throw new RangeError('Total weight must be finite');
+    if (totalWeight === 0) {
+        return undefined;
     }
-  }
 
-  if (totalWeight === 0) {
-    return undefined;
-  }
+    const threshold = rng() * totalWeight;
+    let cumulativeWeight = 0;
+    let lastPositiveIndex = -1;
 
-  const threshold = rng() * totalWeight;
-  let cumulativeWeight = 0;
-  let lastPositiveIndex = -1;
-
-  for (let i = 0; i < items.length; i++) {
-    cumulativeWeight += weights[i];
-    if (weights[i] > 0) {
-      lastPositiveIndex = i;
+    for (let i = 0; i < items.length; i++) {
+        cumulativeWeight += weights[i];
+        if (weights[i] > 0) {
+            lastPositiveIndex = i;
+        }
+        if (threshold < cumulativeWeight) {
+            return items[i];
+        }
     }
-    if (threshold < cumulativeWeight) {
-      return items[i];
-    }
-  }
 
-  return items[lastPositiveIndex];
+    return items[lastPositiveIndex];
 }
 
 const RATING_LABELS: Record<1 | 2 | 3 | 4, 'Again' | 'Hard' | 'Good' | 'Easy'> = {
-  1: 'Again',
-  2: 'Hard',
-  3: 'Good',
-  4: 'Easy',
+    1: 'Again',
+    2: 'Hard',
+    3: 'Good',
+    4: 'Easy',
 };
 
 /** Compute current FSRS-7 retrievability at simTimeMs, or null if card is New */
 export function getCardRetrievability(card: CardItem, simTimeMs: number): number | null {
-  if (!card.fsrsState || card.lastReviewMs === null) return null;
-  const elapsedDays = Math.max(0, (simTimeMs - card.lastReviewMs) / DAY_MS);
-  return fsrs7.curve(elapsedDays, card.fsrsState).retrievability;
+    if (!card.fsrsState || card.lastReviewMs === null) return null;
+    const elapsedDays = Math.max(0, (simTimeMs - card.lastReviewMs) / DAY_MS);
+    return fsrs7.curve(elapsedDays, card.fsrsState).retrievability;
 }
 
 /**
@@ -94,102 +94,102 @@ export function getCardRetrievability(card: CardItem, simTimeMs: number): number
  * so stability, stabilityFast, difficulty, and due dates are mathematically valid.
  */
 export function generateCardPool(
-  decks: DeckConfig[],
-  desiredRetention: number,
-  seed: number,
+    decks: DeckConfig[],
+    desiredRetention: number,
+    seed: number,
 ): CardItem[] {
-  const rng = createRng(seed);
-  const cards: CardItem[] = [];
+    const rng = createRng(seed);
+    const cards: CardItem[] = [];
 
-  for (const deck of decks) {
-    if (deck.type !== 'cards') continue;
+    for (const deck of decks) {
+        if (deck.type !== 'cards') continue;
 
-    const count = Math.max(1, Math.round(deck.poolSize));
-    const baseMs = Math.max(3, deck.avgCardTimeSec) * 1000;
+        const count = Math.max(1, Math.round(deck.poolSize));
+        const baseMs = Math.max(3, deck.avgCardTimeSec) * 1000;
 
-    for (let i = 0; i < count; i++) {
-      // Log-normal-ish jitter around avgCardTimeSec (0.65x .. 1.45x)
-      const timeFactor = 0.65 + (rng() + rng()) * 0.4;
-      const estimatedTime = Math.round(baseMs * timeFactor);
+        for (let i = 0; i < count; i++) {
+            // Log-normal-ish jitter around avgCardTimeSec (0.65x .. 1.45x)
+            const timeFactor = 0.65 + (rng() + rng()) * 0.4;
+            const estimatedTime = Math.round(baseMs * timeFactor);
 
-      // Determine initial maturity bucket
-      const roll = rng();
-      let targetReps = 0;
-      if (deck.maturityProfile === 'all_new') {
-        targetReps = 0;
-      } else if (deck.maturityProfile === 'mixed') {
-        if (roll < 0.35) targetReps = 0; // New
-        else if (roll < 0.75) targetReps = 1 + Math.floor(rng() * 2); // Young (1-2 reps)
-        else targetReps = 3 + Math.floor(rng() * 3); // Mature (3-5 reps)
-      } else {
-        // mature_heavy
-        if (roll < 0.12) targetReps = 0;
-        else if (roll < 0.45) targetReps = 1 + Math.floor(rng() * 2);
-        else targetReps = 3 + Math.floor(rng() * 4);
-      }
-
-      let state: FSRS7CardState | undefined = undefined;
-      let lapses = 0;
-      let lastIntervalDays = 0;
-
-      if (targetReps > 0) {
-        for (let r = 0; r < targetReps; r++) {
-          const elapsedDays = r === 0 ? 0 : Math.max(0.05, lastIntervalDays * (0.85 + rng() * 0.35));
-          let rating: 1 | 2 | 3 | 4;
-          if (r === 0) {
-            rating =
-              randomWeightedItem<1 | 2 | 3 | 4>(
-                [1, 2, 3, 4],
-                (g) => (g === 3 ? 0.58 : g === 4 ? 0.16 : g === 2 ? 0.16 : 0.10),
-                rng,
-              ) ?? 3;
-          } else {
-            const R = fsrs7.curve(elapsedDays, state!).retrievability;
-            if (rng() > R) {
-              rating = 1;
+            // Determine initial maturity bucket
+            const roll = rng();
+            let targetReps = 0;
+            if (deck.maturityProfile === 'all_new') {
+                targetReps = 0;
+            } else if (deck.maturityProfile === 'mixed') {
+                if (roll < 0.35) targetReps = 0; // New
+                else if (roll < 0.75) targetReps = 1 + Math.floor(rng() * 2); // Young (1-2 reps)
+                else targetReps = 3 + Math.floor(rng() * 3); // Mature (3-5 reps)
             } else {
-              rating =
-                randomWeightedItem<2 | 3 | 4>(
-                  [2, 3, 4],
-                  (g) => (g === 3 ? 0.68 : g === 2 ? 0.17 : 0.15),
-                  rng,
-                ) ?? 3;
+                // mature_heavy
+                if (roll < 0.12) targetReps = 0;
+                else if (roll < 0.45) targetReps = 1 + Math.floor(rng() * 2);
+                else targetReps = 3 + Math.floor(rng() * 4);
             }
-          }
-          if (rating === 1 && r > 0) lapses += 1;
-          const Rbefore = state ? fsrs7.curve(elapsedDays, state).retrievability : undefined;
-          state = fsrs7.next_state(state ?? null, elapsedDays, rating, Rbefore);
-          lastIntervalDays = Math.max(0.05, fsrs7.next_interval(state, desiredRetention));
+
+            let state: FSRS7CardState | undefined = undefined;
+            let lapses = 0;
+            let lastIntervalDays = 0;
+
+            if (targetReps > 0) {
+                for (let r = 0; r < targetReps; r++) {
+                    const elapsedDays = r === 0 ? 0 : Math.max(0.05, lastIntervalDays * (0.85 + rng() * 0.35));
+                    let rating: 1 | 2 | 3 | 4;
+                    if (r === 0) {
+                        rating =
+                            randomWeightedItem<1 | 2 | 3 | 4>(
+                                [1, 2, 3, 4],
+                                (g) => (g === 3 ? 0.58 : g === 4 ? 0.16 : g === 2 ? 0.16 : 0.10),
+                                rng,
+                            ) ?? 3;
+                    } else {
+                        const R = fsrs7.curve(elapsedDays, state!).retrievability;
+                        if (rng() > R) {
+                            rating = 1;
+                        } else {
+                            rating =
+                                randomWeightedItem<2 | 3 | 4>(
+                                    [2, 3, 4],
+                                    (g) => (g === 3 ? 0.68 : g === 2 ? 0.17 : 0.15),
+                                    rng,
+                                ) ?? 3;
+                        }
+                    }
+                    if (rating === 1 && r > 0) lapses += 1;
+                    const Rbefore = state ? fsrs7.curve(elapsedDays, state).retrievability : undefined;
+                    state = fsrs7.next_state(state ?? null, elapsedDays, rating, Rbefore);
+                    lastIntervalDays = Math.max(0.05, fsrs7.next_interval(state, desiredRetention));
+                }
+            }
+
+            let lastReviewMs: number | null = null;
+            let dueMs: number | null = null;
+
+            if (state) {
+                // Position card relative to t=0: some overdue, some due soon, some scheduled ahead
+                const progressRatio = 0.25 + rng() * 1.15; // >1 means already overdue at t=0
+                const daysSinceLast = lastIntervalDays * progressRatio;
+                lastReviewMs = -Math.round(daysSinceLast * DAY_MS);
+                dueMs = Math.round(lastReviewMs + lastIntervalDays * DAY_MS);
+            }
+
+            cards.push({
+                id: `${deck.id}-c${String(i + 1).padStart(3, '0')}`,
+                deckId: deck.id,
+                label: `Card #${i + 1}`,
+                estimatedTime,
+                fsrsState: state,
+                lastReviewMs,
+                dueMs,
+                reps: targetReps,
+                lapses,
+                history: [],
+            });
         }
-      }
-
-      let lastReviewMs: number | null = null;
-      let dueMs: number | null = null;
-
-      if (state) {
-        // Position card relative to t=0: some overdue, some due soon, some scheduled ahead
-        const progressRatio = 0.25 + rng() * 1.15; // >1 means already overdue at t=0
-        const daysSinceLast = lastIntervalDays * progressRatio;
-        lastReviewMs = -Math.round(daysSinceLast * DAY_MS);
-        dueMs = Math.round(lastReviewMs + lastIntervalDays * DAY_MS);
-      }
-
-      cards.push({
-        id: `${deck.id}-c${String(i + 1).padStart(3, '0')}`,
-        deckId: deck.id,
-        label: `Card #${i + 1}`,
-        estimatedTime,
-        fsrsState: state,
-        lastReviewMs,
-        dueMs,
-        reps: targetReps,
-        lapses,
-        history: [],
-      });
     }
-  }
 
-  return cards;
+    return cards;
 }
 
 /**
@@ -197,396 +197,409 @@ export function generateCardPool(
  * extended with credible FSRS-7 flashcard session simulation and full trace snapshots.
  */
 export class ScrollScheduler {
-  decks: DeckConfig[];
-  cards: CardItem[];
-  sessions: SessionRecord[] = [];
-  config: SimulationConfig;
-  simTimeMs: number = 0;
-  dayNumber: number = 1;
-  dayStudyMs: number = 0;
-  private rng: () => number;
+    decks: DeckConfig[];
+    cards: CardItem[];
+    sessions: SessionRecord[] = [];
+    config: SimulationConfig;
+    simTimeMs: number = 0;
+    dayNumber: number = 1;
+    dayStudyMs: number = 0;
+    private rng: () => number;
 
-  constructor(decks: DeckConfig[], cards: CardItem[], config: SimulationConfig) {
-    this.decks = decks;
-    // Deep clone cards so each simulation run mutates its own clean copy
-    this.cards = cards.map((c) => ({
-      ...c,
-      fsrsState: c.fsrsState ? { ...c.fsrsState } : undefined,
-      history: c.history.map((h) => ({ ...h })),
-    }));
-    this.config = config;
-    // Separate seed offset for review simulation so it doesn't correlate with pool generation
-    this.rng = createRng((config.seed ^ 0x9e3779b9) >>> 0);
-  }
-
-  /**
-   * Matches ScrollScheduler.getEligibleDecks():
-   * Drills are always eligible. Card decks are always eligible by default (matching current code),
-   * or filtered by FSRS-7 due/retrievability/new criteria when enableFsrsEligibility is toggled on.
-   */
-  getEligibleDecks(): DeckConfig[] {
-    if (!this.config.enableFsrsEligibility) {
-      return this.decks;
+    constructor(decks: DeckConfig[], cards: CardItem[], config: SimulationConfig) {
+        this.decks = decks;
+        // Deep clone cards so each simulation run mutates its own clean copy
+        this.cards = cards.map((c) => ({
+            ...c,
+            fsrsState: c.fsrsState ? {...c.fsrsState} : undefined,
+            history: c.history.map((h) => ({...h})),
+        }));
+        this.config = config;
+        // Separate seed offset for review simulation so it doesn't correlate with pool generation
+        this.rng = createRng((config.seed ^ 0x9e3779b9) >>> 0);
     }
 
-    const drills = this.decks.filter((d) => d.type === 'drill');
-    const cardDecks = this.decks.filter((d) => d.type === 'cards');
-    const eligibleCards: DeckConfig[] = [];
 
-    for (const deck of cardDecks) {
-      const deckCards = this.cards.filter((c) => c.deckId === deck.id);
-      const hasEligibleCard = deckCards.some((card) => {
-        if (!card.fsrsState || card.lastReviewMs === null) return true; // New card
-        if (card.dueMs !== null && card.dueMs <= this.simTimeMs) return true; // Due card
-        const R = getCardRetrievability(card, this.simTimeMs);
-        return R !== null && R <= this.config.eligibilityRetrievabilityThreshold;
-      });
-      if (hasEligibleCard) {
-        eligibleCards.push(deck);
-      }
-    }
-
-    const combined = [...eligibleCards, ...drills];
-    // Safety fallback: if nothing is eligible at current clock, advance to next day or return all
-    return combined.length > 0 ? combined : this.decks;
-  }
-
-  /** Compute DRR debts for all decks using the exact formula from ScrollScheduler */
-  computeDebts(): DeckDebtSnapshot[] {
-    const eligibleSet = new Set(this.getEligibleDecks().map((d) => d.id));
-    const totalSessions = this.sessions.length;
-    const totalAllTime = this.sessions.reduce((acc, s) => acc + s.scheduledTimeMs, 0);
-
-    return this.decks.map((deck) => {
-      const deckSessions = this.sessions.filter((s) => s.deckId === deck.id);
-      const deckTime = deckSessions.reduce((acc, s) => acc + s.scheduledTimeMs, 0);
-
-      const actualSessionProp = totalSessions === 0 ? 0 : deckSessions.length / totalSessions;
-      const actualTimeProp = totalAllTime === 0 ? 0 : deckTime / totalAllTime;
-
-      const sessionDeficit = deck.sessionProportion - actualSessionProp;
-      const timeDeficit = deck.timeProportion - actualTimeProp;
-      const debt = deck.lambda * sessionDeficit + (1 - deck.lambda) * timeDeficit;
-
-      return {
-        deckId: deck.id,
-        eligible: eligibleSet.has(deck.id),
-        actualSessionProp,
-        actualTimeProp,
-        sessionDeficit,
-        timeDeficit,
-        debt,
-      };
-    });
-  }
-
-  /**
-   * Simulate a flashcard session for a "cards" deck until sessionTime is filled.
-   * Prioritizes overdue / lowest-retrievability cards, then new cards, then lowest-R review cards.
-   */
-  private simulateCardSession(
-    deck: DeckConfig,
-    sessionIndex: number,
-    sessionStartMs: number,
-  ): { reviews: Array<CardReviewEntry & { cardId: string; cardLabel: string }>; actualTimeMs: number } {
-    const deckCards = this.cards.filter((c) => c.deckId === deck.id);
-    if (deckCards.length === 0) {
-      return { reviews: [], actualTimeMs: deck.sessionTime };
-    }
-
-    const reviews: Array<CardReviewEntry & { cardId: string; cardLabel: string }> = [];
-    const seenInSession = new Set<string>();
-    let elapsedSessionMs = 0;
-
-    // Loop until we hit or slightly cross sessionTime (cap iterations for safety)
-    const maxReviews = Math.max(1, Math.min(200, Math.ceil(deck.sessionTime / 2000)));
-
-    for (let step = 0; step < maxReviews; step++) {
-      if (elapsedSessionMs >= deck.sessionTime && reviews.length > 0) break;
-
-      const nowMs = sessionStartMs + elapsedSessionMs;
-
-      // Prefer cards not yet reviewed in this exact session (unless pool is tiny or card lapsed)
-      let candidates = deckCards.filter((c) => !seenInSession.has(c.id));
-      if (candidates.length === 0) {
-        candidates = deckCards;
-      }
-
-      // Partition into due cards, new cards, and future cards
-      const dueCards = candidates.filter(
-        (c) => c.fsrsState !== undefined && c.dueMs !== null && c.dueMs <= nowMs,
-      );
-      const newCards = candidates.filter((c) => c.fsrsState === undefined);
-
-      let chosen: CardItem | undefined;
-
-      if (dueCards.length > 0) {
-        // Weight due cards by urgency (1 - R + small floor), using user's randomWeightedItem
-        chosen = randomWeightedItem(
-          dueCards,
-          (c) => {
-            const R = getCardRetrievability(c, nowMs) ?? 0.5;
-            return Math.max(0.05, 1.05 - R);
-          },
-          this.rng,
-        );
-      } else if (newCards.length > 0) {
-        // Introduce a new card
-        chosen = newCards[Math.floor(this.rng() * newCards.length)];
-      } else {
-        // Ahead-of-schedule review: pick weighted by lowest retrievability
-        chosen = randomWeightedItem(
-          candidates,
-          (c) => {
-            const R = getCardRetrievability(c, nowMs) ?? 0.5;
-            return Math.max(0.02, Math.pow(1.02 - R, 2));
-          },
-          this.rng,
-        );
-      }
-
-      if (!chosen) break;
-
-      const stateBefore: FSRS7CardState | null = chosen.fsrsState
-        ? { ...chosen.fsrsState }
-        : null;
-      const elapsedDays =
-        chosen.lastReviewMs !== null ? Math.max(0, (nowMs - chosen.lastReviewMs) / DAY_MS) : 0;
-      const retrievabilityBefore = stateBefore
-        ? fsrs7.curve(elapsedDays, stateBefore).retrievability
-        : null;
-
-      // Credible recall simulation driven by FSRS-7 retrievability
-      let rating: 1 | 2 | 3 | 4;
-      if (retrievabilityBefore === null) {
-        // New card first encounter distribution
-        rating =
-          randomWeightedItem<1 | 2 | 3 | 4>(
-            [Rating.Again, Rating.Hard, Rating.Good, Rating.Easy] as (1 | 2 | 3 | 4)[],
-            (g) => (g === 3 ? 0.52 : g === 2 ? 0.18 : g === 4 ? 0.15 : 0.15),
-            this.rng,
-          ) ?? 3;
-      } else {
-        // Recall succeeds with probability R; fails with probability (1 - R)
-        const recallRoll = this.rng();
-        if (recallRoll > retrievabilityBefore) {
-          rating = 1; // Again (lapse)
+    getUrgencyCoeff(r: number) {
+        if (r > 0.9) {
+            return 0
+        } else if (r > 0.85) {
+            return 1
         } else {
-          // Higher R and lower difficulty skew toward Easy; lower R / high D skew toward Hard
-          const dNorm = (stateBefore!.difficulty - 1) / 9; // 0..1
-          const easyW = Math.max(0.04, 0.24 * retrievabilityBefore * (1 - 0.65 * dNorm));
-          const hardW = Math.max(0.06, 0.26 * (1.1 - retrievabilityBefore + 0.5 * dNorm));
-          const goodW = Math.max(0.35, 1 - easyW - hardW);
-          rating =
-            randomWeightedItem<2 | 3 | 4>(
-              [2, 3, 4],
-              (g) => (g === 2 ? hardW : g === 3 ? goodW : easyW),
-              this.rng,
-            ) ?? 3;
+            return 1.5
         }
-      }
-
-      // Apply real FSRS-7 state transition
-      const stateAfter = fsrs7.next_state(
-        stateBefore,
-        elapsedDays,
-        rating,
-        retrievabilityBefore ?? undefined,
-      );
-      const nextIntervalDays = Math.max(
-        0.0007, // ~1 min floor
-        fsrs7.next_interval(stateAfter, this.config.desiredRetention),
-      );
-
-      // Estimate review duration (lapses & hard cards take slightly longer, easy faster)
-      const ratingSpeedFactor =
-        rating === 1 ? 1.35 : rating === 2 ? 1.18 : rating === 4 ? 0.72 : 1.0;
-      const jitter = 0.8 + this.rng() * 0.4;
-      const timeSpentMs = Math.round(chosen.estimatedTime * ratingSpeedFactor * jitter);
-
-      const entry: CardReviewEntry = {
-        sessionIndex,
-        simTimeMs: nowMs,
-        elapsedDays,
-        rating,
-        ratingLabel: RATING_LABELS[rating],
-        retrievabilityBefore,
-        stateBefore,
-        stateAfter,
-        nextIntervalDays,
-        timeSpentMs,
-      };
-
-      // Mutate card state credibly
-      chosen.fsrsState = stateAfter;
-      chosen.lastReviewMs = nowMs;
-      chosen.dueMs = Math.round(nowMs + nextIntervalDays * DAY_MS);
-      chosen.reps += 1;
-      if (rating === 1 && stateBefore !== null) {
-        chosen.lapses += 1;
-      }
-      chosen.history.push(entry);
-
-      // If lapsed, allow card to potentially re-appear later in same session; otherwise mark seen
-      if (rating !== 1) {
-        seenInSession.add(chosen.id);
-      }
-
-      reviews.push({
-        ...entry,
-        cardId: chosen.id,
-        cardLabel: chosen.label,
-      });
-
-      elapsedSessionMs += timeSpentMs;
     }
 
-    return { reviews, actualTimeMs: elapsedSessionMs };
-  }
+    /**
+     * Matches ScrollScheduler.getEligibleDecks():
+     * Drills are always eligible. Card decks are always eligible by default (matching current code),
+     * or filtered by FSRS-7 due/retrievability/new criteria when enableFsrsEligibility is toggled on.
+     */
+    getEligibleDecks(): DeckConfig[] {
+        if (!this.config.enableFsrsEligibility) {
+            return this.decks;
+        }
 
-  /** Select and execute one session step via the DRR algorithm */
-  selectSession(): SessionRecord | null {
-    if (this.decks.length === 0) return null;
+        const drills = this.decks.filter((d) => d.type === 'drill');
+        const cardDecks = this.decks.filter((d) => d.type === 'cards');
+        const eligibleCards: DeckConfig[] = [];
+        const algo = new FSRS7Algorithm(FSRS7_DEFAULT_WEIGHTS, FSRS7_MODEL_BOUNDS)
+        for (const deck of cardDecks) {
+            const deckCards = this.cards.filter((c) => c.deckId === deck.id);
+            const coeff = deckCards.reduce((acc, c) => {
+                if (c.fsrsState) {
+                    const state = algo.curve(Math.max(0, (this.simTimeMs - (c.lastReviewMs ?? 0)) / DAY_MS), c.fsrsState!);
+                    return this.getUrgencyCoeff(state.retrievability) * c.estimatedTime + acc
+                }
+                return acc + 2 * c.estimatedTime // New cards
+            }, 0)
 
-    const debts = this.computeDebts();
-    const eligibleDebts = debts.filter((d) => d.eligible);
-    if (eligibleDebts.length === 0) return null;
+            if(coeff >= deck.sessionTime *0.5) {
+                eligibleCards.push(deck)
+            }
+        }
 
-    const maxDebt = Math.max(...eligibleDebts.map((d) => d.debt));
-    const winnerSnap = eligibleDebts.find((d) => d.debt === maxDebt);
-    if (!winnerSnap) return null;
-
-    const selected = this.decks.find((d) => d.id === winnerSnap.deckId);
-    if (!selected) return null;
-
-    const sessionIndex = this.sessions.length + 1;
-    const startTimeMs = this.simTimeMs;
-    const currentDay = this.dayNumber;
-
-    let reviews: Array<CardReviewEntry & { cardId: string; cardLabel: string }> = [];
-    let actualTimeMs = selected.sessionTime;
-
-    if (selected.type === 'cards') {
-      const sim = this.simulateCardSession(selected, sessionIndex, startTimeMs);
-      reviews = sim.reviews;
-      actualTimeMs = sim.actualTimeMs;
-    }
-    // Note: drills are mini exercises — simulation intentionally does nothing with flashcards
-
-    // Advance simulated clock; wrap to next day once daily study budget is reached
-    this.simTimeMs += selected.sessionTime;
-    this.dayStudyMs += selected.sessionTime;
-    const dailyCapMs = Math.max(5, this.config.dailyBudgetMin) * 60_000;
-    if (this.dayStudyMs >= dailyCapMs) {
-      this.dayNumber += 1;
-      this.simTimeMs = (this.dayNumber - 1) * DAY_MS;
-      this.dayStudyMs = 0;
+        const combined = [...eligibleCards, ...drills];
+        // Safety fallback: if nothing is eligible at current clock, advance to next day or return all
+        return combined.length > 0 ? combined : this.decks;
     }
 
-    // Create record and compute post-session empirical proportions
-    const record: SessionRecord = {
-      index: sessionIndex,
-      deckId: selected.id,
-      deckName: selected.name,
-      deckType: selected.type,
-      deckColor: selected.color,
-      scheduledTimeMs: selected.sessionTime,
-      actualTimeMs,
-      startTimeMs,
-      dayNumber: currentDay,
-      debts,
-      selectedDebt: winnerSnap.debt,
-      reviews,
-      postSessionProportions: {},
-    };
+    /** Compute DRR debts for all decks using the exact formula from ScrollScheduler */
+    computeDebts(): DeckDebtSnapshot[] {
+        const eligibleSet = new Set(this.getEligibleDecks().map((d) => d.id));
+        const totalSessions = this.sessions.length;
+        const totalAllTime = this.sessions.reduce((acc, s) => acc + s.scheduledTimeMs, 0);
 
-    this.sessions.push(record);
+        return this.decks.map((deck) => {
+            const deckSessions = this.sessions.filter((s) => s.deckId === deck.id);
+            const deckTime = deckSessions.reduce((acc, s) => acc + s.scheduledTimeMs, 0);
 
-    const totalSessions = this.sessions.length;
-    const totalTime = this.sessions.reduce((acc, s) => acc + s.scheduledTimeMs, 0);
-    for (const deck of this.decks) {
-      const dSessions = this.sessions.filter((s) => s.deckId === deck.id);
-      const dTime = dSessions.reduce((acc, s) => acc + s.scheduledTimeMs, 0);
-      record.postSessionProportions[deck.id] = {
-        sessionProp: totalSessions === 0 ? 0 : dSessions.length / totalSessions,
-        timeProp: totalTime === 0 ? 0 : dTime / totalTime,
-      };
+            const actualSessionProp = totalSessions === 0 ? 0 : deckSessions.length / totalSessions;
+            const actualTimeProp = totalAllTime === 0 ? 0 : deckTime / totalAllTime;
+
+            const sessionDeficit = deck.sessionProportion - actualSessionProp;
+            const timeDeficit = deck.timeProportion - actualTimeProp;
+            const debt = deck.lambda * sessionDeficit + (1 - deck.lambda) * timeDeficit;
+
+            return {
+                deckId: deck.id,
+                eligible: eligibleSet.has(deck.id),
+                actualSessionProp,
+                actualTimeProp,
+                sessionDeficit,
+                timeDeficit,
+                debt,
+            };
+        });
     }
 
-    return record;
-  }
+    /**
+     * Simulate a flashcard session for a "cards" deck until sessionTime is filled.
+     * Prioritizes overdue / lowest-retrievability cards, then new cards, then lowest-R review cards.
+     */
+    private simulateCardSession(
+        deck: DeckConfig,
+        sessionIndex: number,
+        sessionStartMs: number,
+    ): { reviews: Array<CardReviewEntry & { cardId: string; cardLabel: string }>; actualTimeMs: number } {
+        const deckCards = this.cards.filter((c) => c.deckId === deck.id);
+        if (deckCards.length === 0) {
+            return {reviews: [], actualTimeMs: deck.sessionTime};
+        }
 
-  /** Run N sessions sequentially */
-  runSteps(count: number): SessionRecord[] {
-    const added: SessionRecord[] = [];
-    for (let i = 0; i < count; i++) {
-      const rec = this.selectSession();
-      if (!rec) break;
-      added.push(rec);
+        const reviews: Array<CardReviewEntry & { cardId: string; cardLabel: string }> = [];
+        const seenInSession = new Set<string>();
+        let elapsedSessionMs = 0;
+
+        // Loop until we hit or slightly cross sessionTime (cap iterations for safety)
+        const maxReviews = Math.max(1, Math.min(200, Math.ceil(deck.sessionTime / 2000)));
+
+        for (let step = 0; step < maxReviews; step++) {
+            if (elapsedSessionMs >= deck.sessionTime && reviews.length > 0) break;
+
+            const nowMs = sessionStartMs + elapsedSessionMs;
+
+            // Prefer cards not yet reviewed in this exact session (unless pool is tiny or card lapsed)
+            let candidates = deckCards.filter((c) => !seenInSession.has(c.id));
+            if (candidates.length === 0) {
+                candidates = deckCards;
+            }
+
+            // Partition into due cards, new cards, and future cards
+            const dueCards = candidates.filter(
+                (c) => c.fsrsState !== undefined && c.dueMs !== null && c.dueMs <= nowMs,
+            );
+            const newCards = candidates.filter((c) => c.fsrsState === undefined);
+
+            let chosen: CardItem | undefined;
+
+            if (dueCards.length > 0) {
+                // Weight due cards by urgency (1 - R + small floor), using user's randomWeightedItem
+                chosen = randomWeightedItem(
+                    dueCards,
+                    (c) => {
+                        const R = getCardRetrievability(c, nowMs) ?? 0.5;
+                        return Math.max(0.05, 1.05 - R);
+                    },
+                    this.rng,
+                );
+            } else if (newCards.length > 0) {
+                // Introduce a new card
+                chosen = newCards[Math.floor(this.rng() * newCards.length)];
+            } else {
+                // Ahead-of-schedule review: pick weighted by lowest retrievability
+                chosen = randomWeightedItem(
+                    candidates,
+                    (c) => {
+                        const R = getCardRetrievability(c, nowMs) ?? 0.5;
+                        return Math.max(0.02, Math.pow(1.02 - R, 2));
+                    },
+                    this.rng,
+                );
+            }
+
+            if (!chosen) break;
+
+            const stateBefore: FSRS7CardState | null = chosen.fsrsState
+                ? {...chosen.fsrsState}
+                : null;
+            const elapsedDays =
+                chosen.lastReviewMs !== null ? Math.max(0, (nowMs - chosen.lastReviewMs) / DAY_MS) : 0;
+            const retrievabilityBefore = stateBefore
+                ? fsrs7.curve(elapsedDays, stateBefore).retrievability
+                : null;
+
+            // Credible recall simulation driven by FSRS-7 retrievability
+            let rating: 1 | 2 | 3 | 4;
+            if (retrievabilityBefore === null) {
+                // New card first encounter distribution
+                rating =
+                    randomWeightedItem<1 | 2 | 3 | 4>(
+                        [Rating.Again, Rating.Hard, Rating.Good, Rating.Easy] as (1 | 2 | 3 | 4)[],
+                        (g) => (g === 3 ? 0.52 : g === 2 ? 0.18 : g === 4 ? 0.15 : 0.15),
+                        this.rng,
+                    ) ?? 3;
+            } else {
+                // Recall succeeds with probability R; fails with probability (1 - R)
+                const recallRoll = this.rng();
+                if (recallRoll > retrievabilityBefore) {
+                    rating = 1; // Again (lapse)
+                } else {
+                    // Higher R and lower difficulty skew toward Easy; lower R / high D skew toward Hard
+                    const dNorm = (stateBefore!.difficulty - 1) / 9; // 0..1
+                    const easyW = Math.max(0.04, 0.24 * retrievabilityBefore * (1 - 0.65 * dNorm));
+                    const hardW = Math.max(0.06, 0.26 * (1.1 - retrievabilityBefore + 0.5 * dNorm));
+                    const goodW = Math.max(0.35, 1 - easyW - hardW);
+                    rating =
+                        randomWeightedItem<2 | 3 | 4>(
+                            [2, 3, 4],
+                            (g) => (g === 2 ? hardW : g === 3 ? goodW : easyW),
+                            this.rng,
+                        ) ?? 3;
+                }
+            }
+
+            // Apply real FSRS-7 state transition
+            const stateAfter = fsrs7.next_state(
+                stateBefore,
+                elapsedDays,
+                rating,
+                retrievabilityBefore ?? undefined,
+            );
+            const nextIntervalDays = Math.max(
+                0.0007, // ~1 min floor
+                fsrs7.next_interval(stateAfter, this.config.desiredRetention),
+            );
+
+            // Estimate review duration (lapses & hard cards take slightly longer, easy faster)
+            const ratingSpeedFactor =
+                rating === 1 ? 1.35 : rating === 2 ? 1.18 : rating === 4 ? 0.72 : 1.0;
+            const jitter = 0.8 + this.rng() * 0.4;
+            const timeSpentMs = Math.round(chosen.estimatedTime * ratingSpeedFactor * jitter);
+
+            const entry: CardReviewEntry = {
+                sessionIndex,
+                simTimeMs: nowMs,
+                elapsedDays,
+                rating,
+                ratingLabel: RATING_LABELS[rating],
+                retrievabilityBefore,
+                stateBefore,
+                stateAfter,
+                nextIntervalDays,
+                timeSpentMs,
+            };
+
+            // Mutate card state credibly
+            chosen.fsrsState = stateAfter;
+            chosen.lastReviewMs = nowMs;
+            chosen.dueMs = Math.round(nowMs + nextIntervalDays * DAY_MS);
+            chosen.reps += 1;
+            if (rating === 1 && stateBefore !== null) {
+                chosen.lapses += 1;
+            }
+            chosen.history.push(entry);
+
+            // If lapsed, allow card to potentially re-appear later in same session; otherwise mark seen
+            if (rating !== 1) {
+                seenInSession.add(chosen.id);
+            }
+
+            reviews.push({
+                ...entry,
+                cardId: chosen.id,
+                cardLabel: chosen.label,
+            });
+
+            elapsedSessionMs += timeSpentMs;
+        }
+
+        return {reviews, actualTimeMs: elapsedSessionMs};
     }
-    return added;
-  }
 
-  /** Aggregate per-deck scheduling & FSRS-7 pool metrics */
-  getDeckStats(): DeckSummaryStats[] {
-    const totalSessions = this.sessions.length;
-    const totalTime = this.sessions.reduce((acc, s) => acc + s.scheduledTimeMs, 0);
-    const currentDebts = this.computeDebts();
-    const debtMap = new Map(currentDebts.map((d) => [d.deckId, d.debt]));
+    /** Select and execute one session step via the DRR algorithm */
+    selectSession(): SessionRecord | null {
+        if (this.decks.length === 0) return null;
 
-    return this.decks.map((deck) => {
-      const deckSessions = this.sessions.filter((s) => s.deckId === deck.id);
-      const deckTime = deckSessions.reduce((acc, s) => acc + s.scheduledTimeMs, 0);
-      const actualSessionProp = totalSessions === 0 ? 0 : deckSessions.length / totalSessions;
-      const actualTimeProp = totalTime === 0 ? 0 : deckTime / totalTime;
+        const debts = this.computeDebts();
+        const eligibleDebts = debts.filter((d) => d.eligible);
+        if (eligibleDebts.length === 0) return null;
 
-      const deckCards = this.cards.filter((c) => c.deckId === deck.id);
-      const reviewedCards = deckCards.filter((c) => c.fsrsState !== undefined);
-      const dueCards = reviewedCards.filter((c) => c.dueMs !== null && c.dueMs <= this.simTimeMs);
+        const maxDebt = Math.max(...eligibleDebts.map((d) => d.debt));
+        const winnerSnap = eligibleDebts.find((d) => d.debt === maxDebt);
+        if (!winnerSnap) return null;
 
-      const allReviews = deckSessions.flatMap((s) => s.reviews);
-      const passedReviews = allReviews.filter((r) => r.rating > 1).length;
+        const selected = this.decks.find((d) => d.id === winnerSnap.deckId);
+        if (!selected) return null;
 
-      let avgStability: number | null = null;
-      let avgStabilityFast: number | null = null;
-      let avgDifficulty: number | null = null;
-      let avgRetrievability: number | null = null;
+        const sessionIndex = this.sessions.length + 1;
+        const startTimeMs = this.simTimeMs;
+        const currentDay = this.dayNumber;
 
-      if (reviewedCards.length > 0) {
-        avgStability =
-          reviewedCards.reduce((acc, c) => acc + c.fsrsState!.stability, 0) / reviewedCards.length;
-        avgStabilityFast =
-          reviewedCards.reduce((acc, c) => acc + c.fsrsState!.stabilityFast, 0) /
-          reviewedCards.length;
-        avgDifficulty =
-          reviewedCards.reduce((acc, c) => acc + c.fsrsState!.difficulty, 0) /
-          reviewedCards.length;
-        const rValues = reviewedCards
-          .map((c) => getCardRetrievability(c, this.simTimeMs))
-          .filter((r): r is number => r !== null);
-        avgRetrievability =
-          rValues.length > 0 ? rValues.reduce((a, b) => a + b, 0) / rValues.length : null;
-      }
+        let reviews: Array<CardReviewEntry & { cardId: string; cardLabel: string }> = [];
+        let actualTimeMs = selected.sessionTime;
 
-      return {
-        deckId: deck.id,
-        sessionCount: deckSessions.length,
-        totalTimeMs: deckTime,
-        actualSessionProp,
-        actualTimeProp,
-        sessionError: actualSessionProp - deck.sessionProportion,
-        timeError: actualTimeProp - deck.timeProportion,
-        currentDebt: debtMap.get(deck.id) ?? 0,
-        cardsTotal: deckCards.length,
-        cardsNew: deckCards.length - reviewedCards.length,
-        cardsDue: dueCards.length,
-        totalReviews: allReviews.length,
-        passRate: allReviews.length > 0 ? passedReviews / allReviews.length : null,
-        avgStability,
-        avgStabilityFast,
-        avgDifficulty,
-        avgRetrievability,
-      };
-    });
-  }
+        if (selected.type === 'cards') {
+            const sim = this.simulateCardSession(selected, sessionIndex, startTimeMs);
+            reviews = sim.reviews;
+            actualTimeMs = sim.actualTimeMs;
+        }
+        // Note: drills are mini exercises — simulation intentionally does nothing with flashcards
+
+        // Advance simulated clock; wrap to next day once daily study budget is reached
+        this.simTimeMs += selected.sessionTime;
+        this.dayStudyMs += selected.sessionTime;
+        const dailyCapMs = Math.max(5, this.config.dailyBudgetMin) * 60_000;
+        if (this.dayStudyMs >= dailyCapMs) {
+            this.dayNumber += 1;
+            this.simTimeMs = (this.dayNumber - 1) * DAY_MS;
+            this.dayStudyMs = 0;
+        }
+
+        // Create record and compute post-session empirical proportions
+        const record: SessionRecord = {
+            index: sessionIndex,
+            deckId: selected.id,
+            deckName: selected.name,
+            deckType: selected.type,
+            deckColor: selected.color,
+            scheduledTimeMs: selected.sessionTime,
+            actualTimeMs,
+            startTimeMs,
+            dayNumber: currentDay,
+            debts,
+            selectedDebt: winnerSnap.debt,
+            reviews,
+            postSessionProportions: {},
+        };
+
+        this.sessions.push(record);
+
+        const totalSessions = this.sessions.length;
+        const totalTime = this.sessions.reduce((acc, s) => acc + s.scheduledTimeMs, 0);
+        for (const deck of this.decks) {
+            const dSessions = this.sessions.filter((s) => s.deckId === deck.id);
+            const dTime = dSessions.reduce((acc, s) => acc + s.scheduledTimeMs, 0);
+            record.postSessionProportions[deck.id] = {
+                sessionProp: totalSessions === 0 ? 0 : dSessions.length / totalSessions,
+                timeProp: totalTime === 0 ? 0 : dTime / totalTime,
+            };
+        }
+
+        return record;
+    }
+
+    /** Run N sessions sequentially */
+    runSteps(count: number): SessionRecord[] {
+        const added: SessionRecord[] = [];
+        for (let i = 0; i < count; i++) {
+            const rec = this.selectSession();
+            if (!rec) break;
+            added.push(rec);
+        }
+        return added;
+    }
+
+    /** Aggregate per-deck scheduling & FSRS-7 pool metrics */
+    getDeckStats(): DeckSummaryStats[] {
+        const totalSessions = this.sessions.length;
+        const totalTime = this.sessions.reduce((acc, s) => acc + s.scheduledTimeMs, 0);
+        const currentDebts = this.computeDebts();
+        const debtMap = new Map(currentDebts.map((d) => [d.deckId, d.debt]));
+
+        return this.decks.map((deck) => {
+            const deckSessions = this.sessions.filter((s) => s.deckId === deck.id);
+            const deckTime = deckSessions.reduce((acc, s) => acc + s.scheduledTimeMs, 0);
+            const actualSessionProp = totalSessions === 0 ? 0 : deckSessions.length / totalSessions;
+            const actualTimeProp = totalTime === 0 ? 0 : deckTime / totalTime;
+
+            const deckCards = this.cards.filter((c) => c.deckId === deck.id);
+            const reviewedCards = deckCards.filter((c) => c.fsrsState !== undefined);
+            const dueCards = reviewedCards.filter((c) => c.dueMs !== null && c.dueMs <= this.simTimeMs);
+
+            const allReviews = deckSessions.flatMap((s) => s.reviews);
+            const passedReviews = allReviews.filter((r) => r.rating > 1).length;
+
+            let avgStability: number | null = null;
+            let avgStabilityFast: number | null = null;
+            let avgDifficulty: number | null = null;
+            let avgRetrievability: number | null = null;
+
+            if (reviewedCards.length > 0) {
+                avgStability =
+                    reviewedCards.reduce((acc, c) => acc + c.fsrsState!.stability, 0) / reviewedCards.length;
+                avgStabilityFast =
+                    reviewedCards.reduce((acc, c) => acc + c.fsrsState!.stabilityFast, 0) /
+                    reviewedCards.length;
+                avgDifficulty =
+                    reviewedCards.reduce((acc, c) => acc + c.fsrsState!.difficulty, 0) /
+                    reviewedCards.length;
+                const rValues = reviewedCards
+                    .map((c) => getCardRetrievability(c, this.simTimeMs))
+                    .filter((r): r is number => r !== null);
+                avgRetrievability =
+                    rValues.length > 0 ? rValues.reduce((a, b) => a + b, 0) / rValues.length : null;
+            }
+
+            return {
+                deckId: deck.id,
+                sessionCount: deckSessions.length,
+                totalTimeMs: deckTime,
+                actualSessionProp,
+                actualTimeProp,
+                sessionError: actualSessionProp - deck.sessionProportion,
+                timeError: actualTimeProp - deck.timeProportion,
+                currentDebt: debtMap.get(deck.id) ?? 0,
+                cardsTotal: deckCards.length,
+                cardsNew: deckCards.length - reviewedCards.length,
+                cardsDue: dueCards.length,
+                totalReviews: allReviews.length,
+                passRate: allReviews.length > 0 ? passedReviews / allReviews.length : null,
+                avgStability,
+                avgStabilityFast,
+                avgDifficulty,
+                avgRetrievability,
+            };
+        });
+    }
 }
