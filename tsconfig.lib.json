@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022"],
+    "declaration": true,
+    "declarationMap": true,
+    "emitDeclarationOnly": true,
+    "outDir": "dist-lib",
+    "rootDir": "src",
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "strict": false,
+    "noEmit": false
+  },
+  "include": ["src/index.ts", "src/engine/**/*.ts"]
+}

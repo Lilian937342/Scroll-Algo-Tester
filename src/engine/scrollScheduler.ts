@@ -1,9 +1,12 @@
 import {Rating} from 'ts-fsrs';
 import {
-    FSRS7Algorithm,
-    FSRS7_DEFAULT_WEIGHTS,
-    FSRS7_MODEL_BOUNDS,
-} from 'ts-fsrs/models/fsrs-7';
+    DAY_MS,
+    computeDeckDebts,
+    fsrs7,
+    getCardRetrievability,
+    getUrgencyCoeff,
+    randomWeightedItem,
+} from './core';
 import {
     CardItem,
     CardReviewEntry,
@@ -18,9 +21,7 @@ import {
     SimulationConfig,
 } from './types';
 
-export const DAY_MS = 86_400_000;
-
-export const fsrs7 = new FSRS7Algorithm(FSRS7_DEFAULT_WEIGHTS, FSRS7_MODEL_BOUNDS);
+export {DAY_MS, fsrs7, getCardRetrievability, getUrgencyCoeff, randomWeightedItem};
 
 /** Deterministic PRNG (Mulberry32) so pool generation & simulations are reproducible */
 export function createRng(seed: number): () => number {
@@ -33,63 +34,12 @@ export function createRng(seed: number): () => number {
     };
 }
 
-/**
- * Weighted random selection from the attached ScrollScheduler algorithm,
- * accepting an optional rng so simulations can be seeded.
- */
-export function randomWeightedItem<T>(
-    items: readonly T[],
-    getWeight: (item: T) => number,
-    rng: () => number = Math.random,
-): T | undefined {
-    const weights = items.map(getWeight);
-    let totalWeight = 0;
-
-    for (const weight of weights) {
-        if (!Number.isFinite(weight) || weight < 0) {
-            throw new RangeError('Weights must be finite, non-negative numbers');
-        }
-
-        totalWeight += weight;
-        if (!Number.isFinite(totalWeight)) {
-            throw new RangeError('Total weight must be finite');
-        }
-    }
-
-    if (totalWeight === 0) {
-        return undefined;
-    }
-
-    const threshold = rng() * totalWeight;
-    let cumulativeWeight = 0;
-    let lastPositiveIndex = -1;
-
-    for (let i = 0; i < items.length; i++) {
-        cumulativeWeight += weights[i];
-        if (weights[i] > 0) {
-            lastPositiveIndex = i;
-        }
-        if (threshold < cumulativeWeight) {
-            return items[i];
-        }
-    }
-
-    return items[lastPositiveIndex];
-}
-
 const RATING_LABELS: Record<1 | 2 | 3 | 4, 'Again' | 'Hard' | 'Good' | 'Easy'> = {
     1: 'Again',
     2: 'Hard',
     3: 'Good',
     4: 'Easy',
 };
-
-/** Compute current FSRS-7 retrievability at simTimeMs, or null if card is New */
-export function getCardRetrievability(card: CardItem, simTimeMs: number): number | null {
-    if (!card.fsrsState || card.lastReviewMs === null) return null;
-    const elapsedDays = Math.max(0, (simTimeMs - card.lastReviewMs) / DAY_MS);
-    return fsrs7.curve(elapsedDays, card.fsrsState).retrievability;
-}
 
 /**
  * Generate a credible random pool of flashcards for all card decks.
@@ -225,13 +175,7 @@ export class ScrollScheduler {
     }
 
     getUrgencyCoeff(r: number) {
-        if (r > 0.9) {
-            return 0;
-        } else if (r > 0.85) {
-            return 1;
-        } else {
-            return 1.5;
-        }
+        return getUrgencyCoeff(r);
     }
 
     /**
@@ -410,31 +354,16 @@ export class ScrollScheduler {
 
         const {decks: eligibleDecks, fallbackUsed} = this.getEligibleDecks(poolSnapshots);
         const eligibleSet = new Set(eligibleDecks.map((d) => d.id));
-        const totalSessions = this.sessions.length;
-        const totalAllTime = this.sessions.reduce((acc, s) => acc + s.scheduledTimeMs, 0);
+        const baseDebts = computeDeckDebts(
+            this.decks,
+            this.sessions.map((s) => ({deckId: s.deckId, time: s.scheduledTimeMs})),
+            eligibleSet,
+        );
 
-        const debts: DeckDebtSnapshot[] = this.decks.map((deck) => {
-            const deckSessions = this.sessions.filter((s) => s.deckId === deck.id);
-            const deckTime = deckSessions.reduce((acc, s) => acc + s.scheduledTimeMs, 0);
-
-            const actualSessionProp = totalSessions === 0 ? 0 : deckSessions.length / totalSessions;
-            const actualTimeProp = totalAllTime === 0 ? 0 : deckTime / totalAllTime;
-
-            const sessionDeficit = deck.sessionProportion - actualSessionProp;
-            const timeDeficit = deck.timeProportion - actualTimeProp;
-            const debt = deck.lambda * sessionDeficit + (1 - deck.lambda) * timeDeficit;
-
-            return {
-                deckId: deck.id,
-                eligible: eligibleSet.has(deck.id),
-                actualSessionProp,
-                actualTimeProp,
-                sessionDeficit,
-                timeDeficit,
-                debt,
-                poolSnapshot: poolSnapshots.get(deck.id),
-            };
-        });
+        const debts: DeckDebtSnapshot[] = baseDebts.map((d) => ({
+            ...d,
+            poolSnapshot: poolSnapshots.get(d.deckId),
+        }));
 
         return {debts, fallbackUsed};
     }
